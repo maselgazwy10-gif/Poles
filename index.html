@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dominant Pole Simulator</title>
+    <!-- We use Chart.js to draw the step response graph easily -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f4f9;
+            color: #333;
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .card {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        .controls {
+            display: flex;
+            justify-content: space-between;
+            gap: 20px;
+        }
+        .slider-group {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+        input[type=range] {
+            width: 100%;
+            margin-top: 10px;
+        }
+        .dominant-text {
+            font-size: 1.2em;
+            font-weight: bold;
+            color: #d9534f;
+            text-align: center;
+            margin-top: 15px;
+        }
+        canvas {
+            max-width: 100%;
+        }
+        .s-plane {
+            position: relative;
+            height: 60px;
+            border-bottom: 2px solid #333;
+            border-left: 2px solid #333;
+            margin: 20px 0 40px 0;
+            background-image: repeating-linear-gradient(90deg, transparent, transparent 49px, #e0e0e0 50px);
+        }
+        .pole-marker {
+            position: absolute;
+            bottom: -15px;
+            font-size: 24px;
+            font-weight: bold;
+            transform: translateX(-50%);
+            transition: left 0.1s ease;
+        }
+        #marker1 { color: #0275d8; }
+        #marker2 { color: #5cb85c; }
+        .axis-labels {
+            position: absolute;
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            bottom: -25px;
+            font-size: 12px;
+            color: #777;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="card">
+        <h2>Control Panel</h2>
+        <div class="controls">
+            <div class="slider-group">
+                <label><strong>Pole 1 (Blue):</strong> <span id="p1-val">-1.0</span></label>
+                <input type="range" id="p1" min="-10" max="-0.5" step="0.1" value="-1.0">
+            </div>
+            <div class="slider-group">
+                <label><strong>Pole 2 (Green):</strong> <span id="p2-val">-5.0</span></label>
+                <input type="range" id="p2" min="-10" max="-0.5" step="0.1" value="-5.0">
+            </div>
+        </div>
+        <div class="dominant-text" id="dominant-status">Dominant Pole: Pole 1 (-1.0)</div>
+    </div>
+
+    <div class="card">
+        <h2>s-Plane (Real Axis)</h2>
+        <p style="font-size: 0.9em; color: #666; margin-top: 0;">Notice how moving the pole furthest to the left barely changes the graph below.</p>
+        <div class="s-plane" id="s-plane">
+            <div class="pole-marker" id="marker1">✕</div>
+            <div class="pole-marker" id="marker2">✕</div>
+            <div class="axis-labels">
+                <span>-10</span>
+                <span>-8</span>
+                <span>-6</span>
+                <span>-4</span>
+                <span>-2</span>
+                <span style="color: black; font-weight: bold;">0 (jω axis)</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Step Response</h2>
+        <canvas id="stepChart" height="100"></canvas>
+    </div>
+
+    <script>
+        // DOM Elements
+        const slider1 = document.getElementById('p1');
+        const slider2 = document.getElementById('p2');
+        const val1 = document.getElementById('p1-val');
+        const val2 = document.getElementById('p2-val');
+        const dominantStatus = document.getElementById('dominant-status');
+        const marker1 = document.getElementById('marker1');
+        const marker2 = document.getElementById('marker2');
+
+        // Initialize Chart
+        const ctx = document.getElementById('stepChart').getContext('2d');
+        const stepChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [{
+                    label: 'System Response y(t)',
+                    data: [],
+                    borderColor: '#d9534f',
+                    borderWidth: 3,
+                    tension: 0.4,
+                    pointRadius: 0
+                }]
+            },
+            options: {
+                animation: false, // Turn off animation for instant slider feedback
+                scales: {
+                    x: { title: { display: true, text: 'Time (Seconds)' } },
+                    y: { title: { display: true, text: 'Amplitude' }, min: 0, max: 1.2 }
+                }
+            }
+        });
+
+        // Mathematical Function to Calculate Overdamped Step Response
+        function calculateStepResponse(p1, p2, timeArray) {
+            return timeArray.map(t => {
+                // If poles are exactly the same (critically damped)
+                if (Math.abs(p1 - p2) < 0.001) {
+                    return 1 - (1 - p1 * t) * Math.exp(p1 * t);
+                } 
+                // Distinct poles (overdamped)
+                else {
+                    const term1 = (p2 / (p1 - p2)) * Math.exp(p1 * t);
+                    const term2 = (p1 / (p1 - p2)) * Math.exp(p2 * t);
+                    return 1 + term1 - term2;
+                }
+            });
+        }
+
+        // Update the visual state
+        function updateSimulation() {
+            const p1 = parseFloat(slider1.value);
+            const p2 = parseFloat(slider2.value);
+
+            // Update text readouts
+            val1.innerText = p1.toFixed(1);
+            val2.innerText = p2.toFixed(1);
+
+            // Identify Dominant Pole (the one closest to 0 / largest negative number)
+            if (p1 > p2) {
+                dominantStatus.innerText = `Dominant Pole: Pole 1 (${p1.toFixed(1)})`;
+                dominantStatus.style.color = '#0275d8';
+            } else if (p2 > p1) {
+                dominantStatus.innerText = `Dominant Pole: Pole 2 (${p2.toFixed(1)})`;
+                dominantStatus.style.color = '#5cb85c';
+            } else {
+                dominantStatus.innerText = `Critically Damped (Both at ${p1.toFixed(1)})`;
+                dominantStatus.style.color = '#333';
+            }
+
+            // Update visual pole positions on the s-plane (-10 is 0%, 0 is 100%)
+            const percent1 = ((p1 + 10) / 10) * 100;
+            const percent2 = ((p2 + 10) / 10) * 100;
+            marker1.style.left = `${percent1}%`;
+            marker2.style.left = `${percent2}%`;
+
+            // Calculate new graph data
+            const timeSpan = 15; // 15 seconds simulation
+            const timeSteps = 100; // 100 points for a smooth curve
+            const times = Array.from({length: timeSteps}, (_, i) => (i * timeSpan) / timeSteps);
+            const responses = calculateStepResponse(p1, p2, times);
+
+            // Update Chart
+            stepChart.data.labels = times.map(t => t.toFixed(1));
+            stepChart.data.datasets[0].data = responses;
+            stepChart.update();
+        }
+
+        // Attach event listeners to sliders
+        slider1.addEventListener('input', updateSimulation);
+        slider2.addEventListener('input', updateSimulation);
+
+        // Run once on load
+        updateSimulation();
+    </script>
+</body>
+</html>
